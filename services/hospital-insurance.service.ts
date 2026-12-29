@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@/app/generated/prisma/client";
+import { isPrismaUniqueConstraintError } from "@/lib/prisma-errors";
 import { HospitalNotFoundError } from "@/services/hospital.service";
 import { InsuranceCompanyNotFoundError } from "@/services/insurance-company.service";
 
@@ -92,7 +92,7 @@ export async function addHospitalInsuranceCompany(hospitalId: number, insuranceC
       select: mappingSelect,
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (isPrismaUniqueConstraintError(error)) {
       throw new DuplicateHospitalInsuranceMappingError(hospitalId, insuranceCompanyId);
     }
     throw error;

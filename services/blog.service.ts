@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { sanitizeOptionalHtml } from "@/lib/sanitize-html.server";
-import { Prisma } from "@/app/generated/prisma/client";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { storageProvider } from "@/lib/storage";
 import type {
   CreateBlogInput,

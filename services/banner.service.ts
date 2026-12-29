@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { getD1Prisma } from "@/lib/prisma-d1";
 import { storageProvider } from "@/lib/storage";
 import type {
   CreateBannerInput,
@@ -36,6 +36,7 @@ export type BannerFilesInput = {
 const BANNER_UPLOAD_FOLDER = "banners";
 
 async function ensureCityExists(cityId: number) {
+  const prisma = await getD1Prisma();
   const city = await prisma.cities.findUnique({ where: { id: cityId } });
 
   if (!city) {
@@ -43,13 +44,15 @@ async function ensureCityExists(cityId: number) {
   }
 }
 
-export function getBanners() {
+export async function getBanners() {
+  const prisma = await getD1Prisma();
   return prisma.banners.findMany({
     orderBy: [{ sorting_order: "asc" }, { id: "asc" }],
   });
 }
 
 export async function getBannerById(id: number) {
+  const prisma = await getD1Prisma();
   const banner = await prisma.banners.findUnique({ where: { id } });
 
   if (!banner) {
@@ -77,6 +80,8 @@ export async function createBanner(
   const mobileBannerImagePath = files.mobile_banner_image
     ? await storageProvider.upload(files.mobile_banner_image, BANNER_UPLOAD_FOLDER)
     : null;
+
+  const prisma = await getD1Prisma();
 
   return prisma.banners.create({
     data: {
@@ -130,19 +135,18 @@ export async function updateBanner(
     }
   }
 
+  const prisma = await getD1Prisma();
+
   return prisma.banners.update({
     where: { id },
     data: updateData,
   });
 }
 
-/**
- * Soft delete: deactivates the banner by setting status to "inactive".
- * Image files are intentionally preserved (not deleted), so the banner
- * can be safely reactivated later without re-uploading images.
- */
 export async function deleteBanner(id: number) {
   await getBannerById(id);
+
+  const prisma = await getD1Prisma();
 
   await prisma.banners.update({
     where: { id },

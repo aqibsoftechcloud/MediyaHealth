@@ -52,3 +52,11 @@ next-env.d.ts
 /.claude/
 /.windsurf/
 /skills-lock.json
+
+.env*
+.dev.vars
+.wrangler/
+app/generated/
+d1-*.sql
+d1-files.txt
+*.bak

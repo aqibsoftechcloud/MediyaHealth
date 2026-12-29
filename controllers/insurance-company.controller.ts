@@ -1,6 +1,6 @@
+import { isPrismaUniqueConstraintError } from "@/lib/prisma-errors";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { Prisma } from "@/app/generated/prisma/client";
 import {
   requirePermission,
   tryHandleAuthorizationError,
@@ -64,7 +64,7 @@ function handleError(error: unknown) {
     return NextResponse.json({ success: false, message: error.message }, { status: 404 });
   }
 
-  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+  if (isPrismaUniqueConstraintError(error)) {
     return NextResponse.json(
       { success: false, message: "An insurance company with this name or SEO URL already exists" },
       { status: 409 }

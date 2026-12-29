@@ -1,0 +1,1869 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+  runtime  = "cloudflare"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model actions {
+  id          Int           @id @default(autoincrement())
+  name        String        @unique
+  slug        String        @unique
+  permissions permissions[]
+}
+
+model modules {
+  id            Int            @id @default(autoincrement())
+  parent_id     Int?
+  name          String
+  slug          String         @unique
+  sorting_order Int            @default(0)
+  status        modules_status @default(active)
+  created_at    DateTime       @default(now())
+  updated_at    DateTime       @default(now())
+  modules       modules?       @relation("modulesTomodules", fields: [parent_id], references: [id], onDelete: Restrict)
+  other_modules modules[]      @relation("modulesTomodules")
+  permissions   permissions[]
+
+  @@index([parent_id])
+}
+
+model permissions {
+  id               Int                @id @default(autoincrement())
+  module_id        Int
+  action_id        Int
+  name             String             @unique
+  created_at       DateTime           @default(now())
+  actions          actions            @relation(fields: [action_id], references: [id], onDelete: Cascade)
+  modules          modules            @relation(fields: [module_id], references: [id], onDelete: Cascade)
+  role_permissions role_permissions[]
+
+  @@unique([module_id, action_id])
+  @@index([action_id])
+}
+
+model role_permissions {
+  role_id       Int
+  permission_id Int
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+  @@index([permission_id])
+}
+
+model roles {
+  id               Int                @id @default(autoincrement())
+  name             String             @unique
+  description      String?
+  status           roles_status       @default(active)
+  created_at       DateTime           @default(now())
+  updated_at       DateTime           @default(now())
+  role_permissions role_permissions[]
+  users            users[]
+}
+
+model users {
+  id         Int          @id @default(autoincrement())
+  name       String
+  email      String       @unique
+  password   String
+  role_id    Int
+  status     users_status @default(active)
+  // Bumped to revoke every outstanding session JWT of this user (logout, password change).
+  session_version Int     @default(0)
+  created_at DateTime     @default(now())
+  updated_at DateTime     @default(now())
+  roles      roles        @relation(fields: [role_id], references: [id])
+
+  @@index([role_id])
+}
+
+model appointment_leads {
+  id           Int       @id @default(autoincrement())
+  first_name   String
+  last_name    String
+  email        String
+  phone_number String
+  // Set by the configurable consultation form. Deliberately plain columns, NOT
+  // foreign keys — a lead is historical data and must survive a city/treatment
+  // being deleted or deactivated. Display-name snapshots live in extra_data.
+  city_id             Int?
+  treatment_id        Int? // a city-scoped `treatments` row
+  global_treatment_id Int? // a `global_treatments` row
+  // Every answer to a non-column field (custom admin-added fields + the
+  // city/treatment label snapshots), as [{ key, label, value }] — so renaming
+  // or removing a form field later never loses what a visitor submitted.
+  extra_data   Json?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @default(now())
+  deleted_at   DateTime?
+
+  @@index([created_at])
+  @@index([city_id])
+  @@index([email])
+}
+
+model banners {
+  id                  Int            @id @default(autoincrement())
+  banner_name         String
+  banner_url          String?
+  banner_image        String
+  mobile_banner_image String?
+  city_id             Int
+  sorting_order       Int            @default(0)
+  status              banners_status @default(active)
+  created_at          DateTime       @default(now())
+  updated_at          DateTime       @default(now())
+  cities              cities         @relation(fields: [city_id], references: [id])
+
+  @@index([city_id])
+  @@index([sorting_order])
+  @@index([status])
+}
+
+model blog_categories {
+  id                                       Int                                        @id @default(autoincrement())
+  category_name                            String
+  meta_title                               String?
+  meta_description                         String?
+  meta_keywords                            String?
+  seo_url                                  String                                     @unique
+  status                                   blog_categories_status                     @default(active)
+  created_at                               DateTime                                   @default(now())
+  updated_at                               DateTime                                   @default(now())
+  blogs                                    blogs[]
+  blog_category_global_speciality_mappings blog_category_global_speciality_mappings[]
+  blog_category_global_treatment_mappings  blog_category_global_treatment_mappings[]
+
+  @@index([status])
+}
+
+/**
+ * Many-to-many: the DEFAULT Related Reading specialities for every blog in this category — only used as a fallback when a blog has no explicit speciality association of its own (see blog_global_speciality_mappings and services/blog.service.ts's getBlogs()).
+ */
+model blog_category_global_speciality_mappings {
+  blog_category_id     Int
+  global_speciality_id Int
+  blog_categories      blog_categories     @relation(fields: [blog_category_id], references: [id], onDelete: Cascade)
+  global_specialities  global_specialities @relation(fields: [global_speciality_id], references: [id], onDelete: Cascade)
+
+  @@id([blog_category_id, global_speciality_id])
+  @@index([global_speciality_id])
+}
+
+/**
+ * Many-to-many: the DEFAULT Related Reading treatments for every blog in this category — same fallback-only role as blog_category_global_speciality_mappings above.
+ */
+model blog_category_global_treatment_mappings {
+  blog_category_id    Int
+  global_treatment_id Int
+  blog_categories     blog_categories   @relation(fields: [blog_category_id], references: [id], onDelete: Cascade)
+  global_treatments   global_treatments @relation(fields: [global_treatment_id], references: [id], onDelete: Cascade)
+
+  @@id([blog_category_id, global_treatment_id])
+  @@index([global_treatment_id])
+}
+
+model blog_faqs {
+  id            Int              @id @default(autoincrement())
+  blog_id       Int
+  title         String
+  text          String
+  sorting_order Int              @default(0)
+  status        blog_faqs_status @default(active)
+  created_at    DateTime         @default(now())
+  updated_at    DateTime         @default(now())
+  blogs         blogs            @relation(fields: [blog_id], references: [id], onDelete: Cascade)
+
+  @@index([blog_id])
+  @@index([status])
+  @@index([sorting_order])
+}
+
+model blogs {
+  id                              Int                               @id @default(autoincrement())
+  blog_category_id                Int
+  blog_title                      String
+  meta_title                      String?
+  meta_description                String?
+  meta_keywords                   String?
+  seo_url                         String                            @unique
+  language_id                     Int
+  // NULL = a GLOBAL blog (not tied to any city) - the same convention `pages.city_id` / `menus.city_id` use. A city blog always has a real city.
+  city_id                         Int?
+  blog_image                      String?
+  published_date                  DateTime?
+  search_keywords_for_doctors     String?
+  blog_status                     blogs_blog_status                 @default(active)
+  ai_content_generator            Boolean                           @default(false)
+  blog_text                       String?
+  author_name                     String?
+  author_image                    String?
+  is_featured                     Boolean                           @default(false)
+  created_at                      DateTime                          @default(now())
+  updated_at                      DateTime                          @default(now())
+  blog_faqs                       blog_faqs[]
+  blog_categories                 blog_categories                   @relation(fields: [blog_category_id], references: [id])
+  // Restrict (not SetNull): deleting a city must never silently turn its blogs global.
+  cities                          cities?                           @relation(fields: [city_id], references: [id], onDelete: Restrict)
+  languages                       languages                         @relation(fields: [language_id], references: [id])
+  blog_global_speciality_mappings blog_global_speciality_mappings[]
+  blog_global_treatment_mappings  blog_global_treatment_mappings[]
+
+  @@index([blog_category_id])
+  @@index([city_id])
+  @@index([language_id])
+  @@index([published_date])
+  @@index([blog_status])
+  @@index([is_featured])
+}
+
+model bookaform_data {
+  id         Int                   @id @default(autoincrement())
+  data_from  String
+  status     bookaform_data_status @default(active)
+  created_at DateTime              @default(now())
+  updated_at DateTime              @default(now())
+
+  @@index([status])
+}
+
+model cities {
+  id               Int            @id @default(autoincrement())
+  language_id      Int
+  city_name        String
+  meta_title       String?
+  meta_description String?
+  meta_keywords    String?
+  seo_url          String         @unique
+  status           cities_status  @default(active)
+  created_at       DateTime       @default(now())
+  updated_at       DateTime       @default(now())
+  banners                 banners[]
+  blogs                   blogs[]
+  languages               languages                 @relation(fields: [language_id], references: [id])
+  doctor_pages            doctor_pages[]
+  doctors                 doctors[]
+  hospitals               hospitals[]
+  locations               locations[]
+  menus                   menus[]
+  pages                   pages[]
+  specialities            specialities[]
+  testimonials            testimonials[]
+  treatments              treatments[]
+  homepage_icon_settings  homepage_icon_settings[]
+
+  @@index([language_id])
+  @@index([status])
+}
+
+/**
+ * Admin-configurable icon choices for the three homepage sections (Hero
+ * Statistics row, Why Choose Day Care Surgeries, Our Locations). Exactly
+ * one row has `city_id: null` — the GLOBAL defaults row, always accessed
+ * by its fixed `id = 1`, same "single-row, service-enforced" convention
+ * `website_theme_settings` already uses (see that model's own doc
+ * comment) — never a second global row. Every OTHER row has a real,
+ * unique `city_id` and holds that one city's overrides ONLY for the keys
+ * an admin explicitly set; a key absent from `icons` means "not
+ * overridden — inherit the global row's value for that key, or the
+ * hardcoded safe default if the global row has none either." `icons` is
+ * a partial `Record<IconKey, HomepageIconValue>` — intentionally Json,
+ * like `website_theme_settings.tokens`, since both are "a flexible map
+ * of named values," not a fixed set of dedicated columns. Each stored
+ * value is a tagged union (`{type: "lucide", name}` or `{type: "custom",
+ * assetId}`, see types/homepage-icon-settings.ts) — never a bare string
+ * — so a Lucide icon name can never be confused with a reference into
+ * `homepage_custom_icons` below. A legacy plain-string value (written
+ * before this distinction existed) is still read correctly: the service
+ * layer treats it as `{type: "lucide", name: <that string>}`.
+ */
+model homepage_icon_settings {
+  id         Int      @id @default(autoincrement())
+  city_id    Int?
+  icons      Json
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now())
+  cities     cities?  @relation(fields: [city_id], references: [id], onDelete: Cascade)
+
+  @@unique([city_id])
+}
+
+/**
+ * Admin-uploaded custom icon assets for Homepage Icons — a small,
+ * feature-scoped asset registry, not a general-purpose media library
+ * (this project has none; every other upload — doctor photos, hospital
+ * images, global treatment images, … — stores its path directly on the
+ * owning row, with no separate media table at all). A dedicated table is
+ * needed here specifically because one uploaded icon can be referenced
+ * by MANY `homepage_icon_settings` rows/keys at once (the global row,
+ * any number of city overrides, across all three sections) — storing a
+ * real database id (not a path string) is what the "typed, validated
+ * representation" requirement in `HomepageIconValue` actually depends
+ * on; the file itself is still stored via the existing `storageProvider`
+ * abstraction (lib/storage), same as every other upload.
+ *
+ * `file_name` is the original uploaded filename, kept for display only
+ * (never used to build a path — `storageProvider.upload()` always
+ * returns a randomized path, same as every other upload in this
+ * project). `width`/`height` are null for a vector SVG upload (no
+ * intrinsic pixel size); always set for a raster upload (PNG/WebP/JPEG),
+ * extracted server-side at upload time, never trusted from the client.
+ * No `status`/soft-delete column: deleting a referenced asset is
+ * refused outright by the service layer (see
+ * `services/homepage-custom-icon.service.ts`'s `deleteHomepageCustomIcon`
+ * — the "do not delete a media asset that is still referenced"
+ * requirement), so a row only ever exists while genuinely available to
+ * use; an unreferenced one is hard-deleted, not archived.
+ */
+model homepage_custom_icons {
+  id         Int      @id @default(autoincrement())
+  file_name  String
+  path       String
+  mime_type  String
+  width      Int?
+  height     Int?
+  file_size  Int
+  /// Unused. A CSS `mask-image`-based theme-recoloring feature briefly
+  /// wrote/read this column, but proved unreliable for real uploaded PNGs
+  /// (the mask's fill color depended on a CSS custom property with no
+  /// static stylesheet fallback, so it could silently render fully
+  /// transparent) and was reverted. The public renderer
+  /// (`components/public/home/HomepageIconGlyph.tsx`) no longer reads this
+  /// field — uploaded icons always render with their own saved colors.
+  /// Left in place rather than dropped to avoid an unnecessary migration;
+  /// safe to remove in a future cleanup migration if desired.
+  recolor    Boolean  @default(true)
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now())
+
+  @@index([created_at])
+}
+
+/**
+ * Doctor-specific Awards & Recognitions — per-doctor only, never shared or
+ * generic. Same architecture as `hospital_faqs`/`speciality_faqs` (own
+ * table, `doctor_id` FK with cascade delete, soft-delete via `status`).
+ */
+model doctor_awards {
+  id           Int                  @id @default(autoincrement())
+  doctor_id    Int
+  title        String
+  organization String?
+  award_year   String?
+  description  String?
+  status       doctor_awards_status @default(active)
+  created_at   DateTime             @default(now())
+  updated_at   DateTime             @default(now())
+  doctors      doctors              @relation(fields: [doctor_id], references: [id], onDelete: Cascade)
+
+  @@index([doctor_id])
+  @@index([status])
+}
+
+/**
+ * Doctor-specific FAQs — per-doctor only. Same `title`/`text` shape as
+ * every other `*_faqs` table in this schema (`hospital_faqs`,
+ * `speciality_faqs`, `treatment_faqs`, `global_treatment_faqs`): `title`
+ * is the question, `text` is the plain-text answer. Deliberately NOT
+ * rich/HTML text — no `*_faqs` table in this schema stores HTML, so this
+ * stays consistent rather than introducing a one-off rich-text answer
+ * field.
+ */
+model doctor_faqs {
+  id         Int               @id @default(autoincrement())
+  doctor_id  Int
+  title      String
+  text       String
+  status     doctor_faqs_status @default(active)
+  created_at DateTime          @default(now())
+  updated_at DateTime          @default(now())
+  doctors    doctors           @relation(fields: [doctor_id], references: [id], onDelete: Cascade)
+
+  @@index([doctor_id])
+  @@index([status])
+}
+
+model doctor_hospitals {
+  doctor_id   Int
+  hospital_id Int
+  doctors     doctors   @relation(fields: [doctor_id], references: [id], onDelete: Cascade)
+  hospitals   hospitals @relation(fields: [hospital_id], references: [id], onDelete: Cascade)
+
+  @@id([doctor_id, hospital_id])
+  @@index([hospital_id])
+}
+
+model doctor_pages {
+  id               Int                 @id @default(autoincrement())
+  pagename         String
+  keyword          String?
+  meta_title       String?
+  meta_description String?
+  meta_keywords    String?
+  seo_url          String              @unique
+  city_id          Int
+  location_id      Int?
+  speciality_id    Int
+  description      String?
+  status           doctor_pages_status @default(active)
+  created_at       DateTime            @default(now())
+  updated_at       DateTime            @default(now())
+  cities           cities              @relation(fields: [city_id], references: [id])
+  locations        locations?          @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  specialities     specialities        @relation(fields: [speciality_id], references: [id])
+
+  @@index([city_id])
+  @@index([location_id])
+  @@index([speciality_id])
+  @@index([status])
+}
+
+model doctor_specialities {
+  id                         Int                          @id @default(autoincrement())
+  language_id                Int
+  speciality_name            String
+  seo_url                    String                       @unique
+  status                     doctor_specialities_status   @default(active)
+  created_at                 DateTime                     @default(now())
+  updated_at                 DateTime                     @default(now())
+  languages                  languages                    @relation(fields: [language_id], references: [id])
+  doctor_speciality_mappings doctor_speciality_mappings[]
+  specialities               specialities[]
+
+  @@index([language_id])
+  @@index([status])
+}
+
+model doctor_speciality_mappings {
+  doctor_id            Int
+  doctor_speciality_id Int
+  doctors              doctors             @relation(fields: [doctor_id], references: [id], onDelete: Cascade)
+  doctor_specialities  doctor_specialities @relation(fields: [doctor_speciality_id], references: [id], onDelete: Cascade)
+
+  @@id([doctor_id, doctor_speciality_id])
+  @@index([doctor_speciality_id])
+}
+
+model doctors {
+  id                         Int                          @id @default(autoincrement())
+  language_id                Int
+  doctor_name                String
+  meta_title                 String?
+  seo_url                    String                       @unique
+  meta_description           String?
+  meta_keywords              String?
+  qualification              String?
+  experience                 String?
+  availability               String?
+  city_id                    Int
+  location_id                Int?
+  patient_satisfaction_score Decimal?
+  sorting_order              Int                          @default(0)
+  doctor_image               String?
+  mon_sat_first_timings      String?
+  mon_sat_second_timings     String?
+  sunday_timings             String?
+  time_interval              String?
+  location_map               String?
+  doctor_description         String?
+  ai_content_generator       Boolean                      @default(false)
+  doc_info                   String?
+  schema_tags                Json?
+  latitude                   Decimal?
+  longitude                  Decimal?
+  status                     doctors_status               @default(active)
+  created_at                 DateTime                     @default(now())
+  updated_at                 DateTime                     @default(now())
+  doctor_awards              doctor_awards[]
+  doctor_faqs                doctor_faqs[]
+  doctor_hospitals           doctor_hospitals[]
+  doctor_speciality_mappings doctor_speciality_mappings[]
+  cities                     cities                       @relation(fields: [city_id], references: [id])
+  languages                  languages                    @relation(fields: [language_id], references: [id])
+  locations                  locations?                   @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  testimonials               testimonials[]
+
+  @@index([city_id])
+  @@index([language_id])
+  @@index([location_id])
+  @@index([sorting_order])
+  @@index([status])
+}
+
+model events_calendar {
+  id             Int                    @id @default(autoincrement())
+  event_name     String
+  event_location String?
+  event_date     DateTime
+  event_time     DateTime?
+  status         events_calendar_status @default(active)
+  created_at     DateTime               @default(now())
+  updated_at     DateTime               @default(now())
+
+  @@index([event_date])
+  @@index([status])
+}
+
+model feedback_leads {
+  id                Int       @id @default(autoincrement())
+  name              String
+  email             String
+  phone_number      String
+  hospital_location String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @default(now())
+  deleted_at        DateTime?
+
+  @@index([created_at])
+  @@index([email])
+}
+
+model gallery {
+  id               Int                    @id @default(autoincrement())
+  // Nullable — gallery remains a standalone global entity for every
+  // existing/other use; a hospital-linked row is simply one whose
+  // hospital_id is set. No second gallery table, per the locked
+  // decision to extend the existing entity rather than duplicate it.
+  hospital_id      Int?
+  gallery_name     String
+  meta_title       String?
+  meta_keyword     String?
+  meta_description String?
+  gallery_type     gallery_gallery_type
+  gallery_status   gallery_gallery_status @default(active)
+  seo_url          String                 @unique
+  source           String?
+  sorting_order    Int                    @default(0)
+  created_at       DateTime               @default(now())
+  updated_at       DateTime               @default(now())
+  hospitals        hospitals?             @relation(fields: [hospital_id], references: [id], onDelete: Restrict)
+
+  @@index([gallery_status])
+  @@index([gallery_type])
+  @@index([hospital_id])
+  @@index([sorting_order])
+}
+
+model general_faqs {
+  id         Int                 @id @default(autoincrement())
+  question   String
+  answer     String
+  status     general_faqs_status @default(active)
+  created_at DateTime            @default(now())
+  updated_at DateTime            @default(now())
+
+  @@index([status])
+}
+
+/**
+ * City-independent "global" content for a treatment concept — e.g.
+ * "Hernia Surgery" in general, shown at the city-less `/dcg/{seoUrl}` route.
+ * Deliberately NOT derived from, copied from, or linked to any single
+ * city `treatments` row — it is independently authored in its own CMS
+ * module. A city's own `treatments` row may optionally point back at one
+ * of these via `treatments.global_treatment_id` (nullable — most rows
+ * start and may stay unlinked), which is the ONLY relationship between
+ * the two; no field value ever flows between them.
+ */
+model global_treatments {
+  id                                      Int                                       @id @default(autoincrement())
+  treatment_name                          String
+  treatment_title                         String?
+  seo_url                                 String                                    @unique
+  short_description                       String?
+  description                             String?
+  image                                   String?
+  // Compact listing-card icon — independent of `image` (the detail-page hero). NULL = fall back to the default card icon, never to `image`.
+  card_icon                               String?
+  meta_title                              String?
+  meta_description                        String?
+  meta_keyword                            String?
+  // Optional link to this global treatment's own city-independent global
+  // speciality (NOT the same as `treatments.speciality_id`, which is a
+  // CITY-scoped FK) — nullable, admin-set only, never auto-matched. When
+  // set, this treatment's canonical public URL becomes
+  // `/dcg/{global_specialities.seo_url}/{seo_url}` instead of
+  // `/dcg/{seo_url}`. See lib/public/urls.ts's getGlobalTreatmentUrl().
+  global_speciality_id                    Int?
+  status                                  global_treatments_status                  @default(active)
+  created_at                              DateTime                                  @default(now())
+  updated_at                              DateTime                                  @default(now())
+  global_treatment_sections               global_treatment_sections[]
+  global_treatment_faqs                   global_treatment_faqs[]
+  treatments                              treatments[]
+  blog_global_treatment_mappings          blog_global_treatment_mappings[]
+  blog_category_global_treatment_mappings blog_category_global_treatment_mappings[]
+  global_specialities                     global_specialities?                     @relation(fields: [global_speciality_id], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([global_speciality_id])
+}
+
+/**
+ * Freeform admin-authored content blocks for a `global_treatments` row — this entity has no fixed/city-bound section kinds (no hero/symptoms/doctors/hospital — those are inherently city concepts), so unlike `treatment_sections` there is no polymorphic `section_type`/`content Json?`: every row here is one ordered, titled rich-text block.
+ */
+model global_treatment_sections {
+  id                  Int                              @id @default(autoincrement())
+  global_treatment_id Int
+  title               String
+  content             String?
+  image               String?
+  section_order       Int                              @default(0)
+  status              global_treatment_sections_status @default(active)
+  created_at          DateTime                         @default(now())
+  updated_at          DateTime                         @default(now())
+  global_treatments   global_treatments                @relation(fields: [global_treatment_id], references: [id], onDelete: Cascade)
+
+  @@index([global_treatment_id])
+  @@index([status])
+  @@index([section_order])
+}
+
+model global_treatment_faqs {
+  id                  Int                          @id @default(autoincrement())
+  global_treatment_id Int
+  title               String
+  text                String
+  status              global_treatment_faqs_status @default(active)
+  created_at          DateTime                     @default(now())
+  updated_at          DateTime                     @default(now())
+  global_treatments   global_treatments            @relation(fields: [global_treatment_id], references: [id], onDelete: Cascade)
+
+  @@index([global_treatment_id])
+  @@index([status])
+}
+
+/**
+ * Speciality's own global/city-independent equivalent — same architecture and the same non-negotiable rule as `global_treatments`: never derived from a city `specialities` row.
+ */
+model global_specialities {
+  id                                       Int                                        @id @default(autoincrement())
+  speciality_name                          String
+  speciality_title                         String?
+  seo_url                                  String                                     @unique
+  short_description                        String?
+  description                              String?
+  image                                    String?
+  // Compact listing-card icon - independent of `image` (the detail-page hero). NULL = default card icon, never the hero.
+  card_icon                                String?
+  meta_title                               String?
+  meta_description                         String?
+  meta_keyword                             String?
+  status                                   global_specialities_status                 @default(active)
+  created_at                               DateTime                                   @default(now())
+  updated_at                               DateTime                                   @default(now())
+  global_speciality_sections               global_speciality_sections[]
+  global_speciality_faqs                   global_speciality_faqs[]
+  specialities                             specialities[]
+  blog_global_speciality_mappings          blog_global_speciality_mappings[]
+  blog_category_global_speciality_mappings blog_category_global_speciality_mappings[]
+  global_treatments                        global_treatments[]
+
+  @@index([status])
+}
+
+/**
+ * Many-to-many: which blogs are explicitly Related Reading for a given global speciality. The sole source of truth for that relationship — public pages never fall back to category/city/keyword matching (see lib/public/global-content.ts, lib/public/specialities.ts).
+ */
+model blog_global_speciality_mappings {
+  blog_id              Int
+  global_speciality_id Int
+  blogs                blogs               @relation(fields: [blog_id], references: [id], onDelete: Cascade)
+  global_specialities  global_specialities @relation(fields: [global_speciality_id], references: [id], onDelete: Cascade)
+
+  @@id([blog_id, global_speciality_id])
+  @@index([global_speciality_id])
+}
+
+/**
+ * Many-to-many: which blogs are explicitly Related Reading for a given global treatment. Mirrors blog_global_speciality_mappings exactly — see that model's own doc comment.
+ */
+model blog_global_treatment_mappings {
+  blog_id             Int
+  global_treatment_id Int
+  blogs               blogs             @relation(fields: [blog_id], references: [id], onDelete: Cascade)
+  global_treatments   global_treatments @relation(fields: [global_treatment_id], references: [id], onDelete: Cascade)
+
+  @@id([blog_id, global_treatment_id])
+  @@index([global_treatment_id])
+}
+
+model global_speciality_sections {
+  id                   Int                               @id @default(autoincrement())
+  global_speciality_id Int
+  title                String
+  content              String?
+  image                String?
+  section_order        Int                               @default(0)
+  status               global_speciality_sections_status @default(active)
+  created_at           DateTime                          @default(now())
+  updated_at           DateTime                          @default(now())
+  global_specialities  global_specialities               @relation(fields: [global_speciality_id], references: [id], onDelete: Cascade)
+
+  @@index([global_speciality_id])
+  @@index([status])
+  @@index([section_order])
+}
+
+model global_speciality_faqs {
+  id                   Int                           @id @default(autoincrement())
+  global_speciality_id Int
+  title                String
+  text                 String
+  status               global_speciality_faqs_status @default(active)
+  created_at           DateTime                      @default(now())
+  updated_at           DateTime                      @default(now())
+  global_specialities  global_specialities           @relation(fields: [global_speciality_id], references: [id], onDelete: Cascade)
+
+  @@index([global_speciality_id])
+  @@index([status])
+}
+
+model google_reviews {
+  id              Int                   @id @default(autoincrement())
+  google_location String
+  google_rating   Decimal?
+  google_review   String
+  status          google_reviews_status @default(active)
+  created_at      DateTime              @default(now())
+  updated_at      DateTime              @default(now())
+
+  @@index([google_location])
+  @@index([google_rating])
+  @@index([status])
+}
+
+model healthcheck_packs {
+  id                 Int                      @id @default(autoincrement())
+  package_title      String
+  meta_title         String?
+  meta_description   String?
+  meta_keywords      String?
+  seo_url            String                   @unique
+  cost               Decimal                  @default(0.00)
+  pack_image         String?
+  package_file       String?
+  package_inclusions String?
+  status             healthcheck_packs_status @default(active)
+  created_at         DateTime                 @default(now())
+  updated_at         DateTime                 @default(now())
+
+  @@index([status])
+}
+
+model hospital_faqs {
+  id          Int                  @id @default(autoincrement())
+  hospital_id Int
+  title       String
+  text        String
+  status      hospital_faqs_status @default(active)
+  created_at  DateTime             @default(now())
+  updated_at  DateTime             @default(now())
+  hospitals   hospitals            @relation(fields: [hospital_id], references: [id], onDelete: Cascade)
+
+  @@index([hospital_id])
+  @@index([status])
+}
+
+model hospitals {
+  id                           Int                            @id @default(autoincrement())
+  hospital_name                String
+  city_id                      Int
+  location_id                  Int?
+  meta_title                   String?
+  meta_description             String?
+  meta_keywords                String?
+  seo_url                      String                         @unique
+  phone_number                 String?
+  timings                      String?
+  address                      String?
+  hospital_image               String?
+  google_reviews               Decimal?
+  patient_satisfaction_score   Decimal?
+  location_360_view            String?
+  location_map                 String?
+  hospital_description         String?
+  long_description             String?
+  hospital_gallery             Json?
+  status                       hospitals_status               @default(active)
+  created_at                   DateTime                       @default(now())
+  updated_at                   DateTime                       @default(now())
+  doctor_hospitals             doctor_hospitals[]
+  hospital_faqs                hospital_faqs[]
+  cities                       cities                         @relation(fields: [city_id], references: [id])
+  locations                    locations?                     @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  specialities                 specialities[]
+  testimonials                 testimonials[]
+  treatments                   treatments[]
+  gallery                      gallery[]
+  hospital_sections            hospital_sections[]
+  hospital_insurance_companies hospital_insurance_companies[]
+
+  @@index([city_id])
+  @@index([location_id])
+  @@index([status])
+}
+
+/**
+ * Hospital-side mirror of `treatment_sections`/`speciality_sections` —
+ * same exact architecture (one JSON `content` column shared by every
+ * content-bearing type, `section_type` as a controlled enum, no DB-level
+ * uniqueness on (hospital_id, section_type) so unlimited `custom` rows
+ * are allowed, application-layer guarantee of exactly one row per fixed
+ * type via getOrCreateHospitalSections()).
+ * Deliberately a SMALLER fixed-type set than Treatment/Speciality:
+ * Hospital's locked public UI has no dedicated Highlights/Symptoms/
+ * Options/Process/etc. sections to back. `hero`/`overview`/`disclaimer`
+ * have no configurable `content` at all (same as Treatment's own
+ * `hero`/`overview`/`symptoms`/`doctors`/`hospital`/`faqs` types) — they
+ * exist here purely so an admin can toggle them active/inactive; their
+ * actual text always comes from `hospitals`' own core columns (name,
+ * address, hospital_description) or, for `disclaimer`, fixed interface
+ * copy, never a second copy of that content. Only `why_choose_us` and
+ * `cta` carry real structured content, and `custom` is open-ended.
+ * Gallery/Specialities/Treatments/Doctors/Reviews/FAQs/Insurance each
+ * stay owned by their own proper relational table — never duplicated
+ * into this table's `content` JSON.
+ */
+model hospital_sections {
+  id            Int                            @id @default(autoincrement())
+  hospital_id   Int
+  section_type  hospital_sections_section_type
+  section_order Int                            @default(0)
+  status        hospital_sections_status       @default(active)
+  content       Json?
+  created_at    DateTime                       @default(now())
+  updated_at    DateTime                       @default(now())
+  hospitals     hospitals                      @relation(fields: [hospital_id], references: [id], onDelete: Cascade)
+
+  @@index([hospital_id])
+  @@index([section_order])
+  @@index([status])
+}
+
+enum hospital_sections_section_type {
+  hero
+  overview
+  why_choose_us
+  cta
+  disclaimer
+  custom
+}
+
+enum hospital_sections_status {
+  active
+  inactive
+}
+
+/**
+ * Nationwide insurance-provider taxonomy — same shape/role as
+ * `doctor_specialities` relative to `doctors` (a shared, reusable
+ * entity many hospitals independently reference), not a per-hospital
+ * free-text field. `name`/`seo_url` both unique so the same provider is
+ * never duplicated under a different row.
+ */
+model insurance_companies {
+  id                           Int                            @id @default(autoincrement())
+  name                         String                         @unique
+  seo_url                      String                         @unique
+  logo                         String?
+  description                  String?
+  status                       insurance_companies_status     @default(active)
+  created_at                   DateTime                       @default(now())
+  updated_at                   DateTime                       @default(now())
+  hospital_insurance_companies hospital_insurance_companies[]
+
+  @@index([status])
+}
+
+enum insurance_companies_status {
+  active
+  inactive
+}
+
+/**
+ * Hospital ↔ Insurance Company junction — mirrors `doctor_hospitals`'
+ * composite-relationship shape conceptually, but keeps its own surrogate
+ * `id` (rather than a composite PK) specifically so `sorting_order` and
+ * `status` can live on the mapping row itself (a composite-PK junction
+ * table has no natural place to hang per-row mutable state). The
+ * `@@unique([hospital_id, insurance_company_id])` constraint is what
+ * actually prevents a duplicate mapping — never relied on the admin UI
+ * alone to enforce that.
+ */
+model hospital_insurance_companies {
+  id                   Int                                 @id @default(autoincrement())
+  hospital_id          Int
+  insurance_company_id Int
+  sorting_order        Int                                 @default(0)
+  status               hospital_insurance_companies_status @default(active)
+  created_at           DateTime                            @default(now())
+  updated_at           DateTime                            @default(now())
+  hospitals            hospitals                           @relation(fields: [hospital_id], references: [id], onDelete: Cascade)
+  insurance_companies  insurance_companies                 @relation(fields: [insurance_company_id], references: [id], onDelete: Cascade)
+
+  @@unique([hospital_id, insurance_company_id])
+  @@index([insurance_company_id])
+  @@index([sorting_order])
+  @@index([status])
+}
+
+enum hospital_insurance_companies_status {
+  active
+  inactive
+}
+
+model international_patient_leads {
+  id         Int       @id @default(autoincrement())
+  name       String
+  age        Int?
+  gender     String?
+  country    String?
+  created_at DateTime  @default(now())
+  updated_at DateTime  @default(now())
+  deleted_at DateTime?
+
+  @@index([country])
+  @@index([created_at])
+}
+
+model js_configurations {
+  id          Int                          @id @default(autoincrement())
+  config_for  js_configurations_config_for
+  config_type String
+  config_code String
+  status      js_configurations_status     @default(active)
+  created_at  DateTime                     @default(now())
+  updated_at  DateTime                     @default(now())
+
+  @@index([config_for])
+  @@index([status])
+}
+
+/// Provider-agnostic AI configuration — the admin can save several
+/// provider configs but only one may be `is_active` at a time (enforced in
+/// services/ai-configuration.service.ts's activateAIConfiguration, not at
+/// the DB level, matching how other cross-row invariants like the menu
+/// parent-cycle check are enforced in the service layer). `status` is the
+/// standard soft-delete flag; `is_active` is a separate concept — "is this
+/// the one currently live provider" — deliberately not collapsed into
+/// `status`. `encrypted_api_key` is an AES-256-GCM envelope
+/// (lib/ai/encryption.ts), never the plaintext key; nullable because a row
+/// can exist before a key has been entered.
+model ai_configurations {
+  id                Int                        @id @default(autoincrement())
+  provider          ai_configurations_provider
+  base_url          String
+  model             String
+  encrypted_api_key String?
+  is_active         Boolean                    @default(false)
+  status            ai_configurations_status   @default(active)
+  created_at        DateTime                   @default(now())
+  updated_at        DateTime                   @default(now())
+
+  @@index([provider])
+  @@index([is_active])
+}
+
+/// Single-row table (service always upserts id=1) holding the public
+/// website's admin-editable design tokens as one JSON map — the same
+/// "flexible content as Json" convention already used by
+/// treatment_sections.content/speciality_sections.content rather than one
+/// rigid column per color. Separate from js_configurations/
+/// ai_configurations: neither is a generic settings table, and this has no
+/// create/delete semantics (view + update only).
+model website_theme_settings {
+  id         Int      @id @default(autoincrement())
+  tokens     Json
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now())
+}
+
+/// Single-row table (service always upserts id=1) holding the two
+/// admin-editable marketing strings shown on the shared public
+/// AppointmentLeadForm. Explicit columns (not a Json blob like
+/// website_theme_settings above) since this is exactly two fixed,
+/// independently-typed fields with no variable shape — matches
+/// ai_configurations' explicit-column convention rather than the
+/// flexible-content Json pattern, which is for genuinely structured/
+/// variable content.
+model consultation_form_settings {
+  id               Int      @id @default(autoincrement())
+  form_title       String
+  form_description String
+  submit_label     String?
+  privacy_message  String?
+  // Field definitions, popular-city buttons etc. NULL = use the built-in default form. Validated by validators/consultation-form-settings.validator.ts on every write and re-validated on every read.
+  fields_config    Json?
+  created_at       DateTime @default(now())
+  updated_at       DateTime @default(now())
+}
+
+model languages {
+  id                  Int                   @id @default(autoincrement())
+  name                String
+  seo_url             String                @unique
+  status              languages_status      @default(active)
+  created_at          DateTime              @default(now())
+  updated_at          DateTime              @default(now())
+  blogs               blogs[]
+  cities              cities[]
+  doctor_specialities doctor_specialities[]
+  doctors             doctors[]
+  menus               menus[]
+  pages               pages[]
+  testimonials        testimonials[]
+  treatments          treatments[]
+}
+
+model locations {
+  id               Int              @id @default(autoincrement())
+  city_id          Int
+  area             String
+  zipcode          String
+  meta_title       String?
+  meta_description String?
+  meta_keywords    String?
+  seo_url          String           @unique
+  status           locations_status @default(active)
+  created_at       DateTime         @default(now())
+  updated_at       DateTime         @default(now())
+  doctor_pages     doctor_pages[]
+  doctors          doctors[]
+  hospitals        hospitals[]
+  cities           cities           @relation(fields: [city_id], references: [id])
+  pages            pages[]
+  specialities     specialities[]
+  testimonials     testimonials[]
+  treatments       treatments[]
+
+  @@index([city_id])
+}
+
+model menus {
+  id            Int                @id @default(autoincrement())
+  language_id   Int
+  title         String
+  seo_url       String             @unique
+  sorting_order Int                @default(0)
+  city_id       Int?
+  parent_id     Int?
+  target_type   menus_target_type  @default(none)
+  target_id     Int?
+  listing_key   menus_listing_key?
+  placement     menus_placement    @default(primary)
+  status        menus_status       @default(active)
+  created_at    DateTime           @default(now())
+  updated_at    DateTime           @default(now())
+  cities        cities?            @relation(fields: [city_id], references: [id])
+  languages     languages          @relation(fields: [language_id], references: [id])
+  menus         menus?             @relation("menusTomenus", fields: [parent_id], references: [id], onDelete: Restrict)
+  other_menus   menus[]            @relation("menusTomenus")
+
+  @@index([city_id])
+  @@index([language_id])
+  @@index([placement])
+  @@index([parent_id])
+  @@index([sorting_order])
+  @@index([status])
+  @@index([target_type, target_id])
+}
+
+model news_media {
+  id         Int               @id @default(autoincrement())
+  title      String
+  location   String?
+  date       DateTime?
+  view_image String?
+  view_link  String?
+  status     news_media_status @default(active)
+  created_at DateTime          @default(now())
+  updated_at DateTime          @default(now())
+
+  @@index([date])
+  @@index([status])
+}
+
+model ovulation_calculator {
+  id            Int      @id @default(autoincrement())
+  name          String
+  email         String?
+  mobile_number String?
+  created_at    DateTime @default(now())
+
+  @@index([created_at])
+  @@index([email])
+  @@index([mobile_number])
+  @@index([name])
+}
+
+model pages {
+  id               Int             @id @default(autoincrement())
+  language_id      Int
+  title            String
+  seo_url          String          @unique
+  meta_title       String?
+  meta_description String?
+  meta_keyword     String?
+  category         String
+  // Where this page's link appears in the public footer: the Company column, the bottom legal bar, or nowhere. Replaces the old slug-keyword guess.
+  footer_placement pages_footer_placement @default(company)
+  // NULL = a GLOBAL page (city-independent) - the same convention `menus.city_id` uses. A city-specific page always has a real city.
+  city_id          Int?
+  location_id      Int?
+  // Legacy single rich-text field — kept for backward compatibility.
+  // New pages should use `page_sections` instead; the public renderer
+  // prefers active sections and only falls back to `body` when a page
+  // has none.
+  body             String?
+  status           pages_status    @default(active)
+  created_at       DateTime        @default(now())
+  updated_at       DateTime        @default(now())
+  // Restrict (not SetNull): deleting a city must never silently turn its pages global.
+  cities           cities?         @relation(fields: [city_id], references: [id], onDelete: Restrict)
+  languages        languages       @relation(fields: [language_id], references: [id])
+  locations        locations?      @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  page_sections    page_sections[]
+
+  @@index([category])
+  @@index([city_id])
+  @@index([language_id])
+  @@index([location_id])
+  @@index([status])
+}
+
+/**
+ * A structured, reorderable, controlled content block belonging to one
+ * `pages` row. `content` holds the section-type-specific fields as JSON
+ * (validated per-type at the application layer, in
+ * validators/page-section.validator.ts) rather than dozens of nullable
+ * columns on this table — the set of section types is small and fixed
+ * (hero/about/features/content/cta), so a single typed JSON column is
+ * simpler than one column per possible field across every type.
+ */
+model page_sections {
+  id            Int                        @id @default(autoincrement())
+  page_id       Int
+  section_type  page_sections_section_type
+  section_order Int                        @default(0)
+  status        page_sections_status       @default(active)
+  content       Json
+  created_at    DateTime                   @default(now())
+  updated_at    DateTime                   @default(now())
+  pages         pages                      @relation(fields: [page_id], references: [id], onDelete: Cascade)
+
+  @@index([page_id])
+  @@index([section_order])
+  @@index([status])
+}
+
+model specialities {
+  id                   Int                   @id @default(autoincrement())
+  speciality_name      String
+  speciality_title     String?
+  seo_url              String                @unique
+  meta_title           String?
+  meta_description     String?
+  meta_keyword         String?
+  city_id              Int
+  location_id          Int?
+  hospital_id          Int?
+  speciality_logo      String?
+  // Compact listing-card icon - independent of `speciality_logo` (the detail-page hero). NULL = default card icon, never the hero.
+  card_icon            String?
+  short_description    String?
+  parent_speciality_id Int?
+  keywords_for_doctors String?
+  status               specialities_status   @default(active)
+  ai_content_generator Boolean               @default(false)
+  description          String?
+  // Optional link from this clinical speciality to the nationwide doctor
+  // taxonomy (e.g. "Proctology" here -> "Proctologist" there) — the ONLY
+  // relationship connecting specialities to doctors at all; nullable and
+  // SetNull-on-delete since a speciality is fully valid with no doctors
+  // section configured. Many specialities rows (one per city) can point at
+  // the same doctor_specialities row, since that side is nationwide.
+  doctor_speciality_id Int?
+  // Optional link to this speciality's city-independent "global" concept
+  // (see `global_specialities`'s own doc comment) — nullable, admin-set
+  // only, never auto-matched/backfilled. Purely a discovery pointer: no
+  // content ever flows from this row to the global one or back.
+  global_speciality_id Int?
+  created_at           DateTime              @default(now())
+  updated_at           DateTime              @default(now())
+  doctor_pages         doctor_pages[]
+  cities               cities                @relation(fields: [city_id], references: [id])
+  hospitals            hospitals?            @relation(fields: [hospital_id], references: [id], onDelete: Restrict)
+  locations            locations?            @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  specialities         specialities?         @relation("specialitiesTospecialities", fields: [parent_speciality_id], references: [id], onDelete: Restrict)
+  other_specialities   specialities[]        @relation("specialitiesTospecialities")
+  doctor_specialities  doctor_specialities?  @relation(fields: [doctor_speciality_id], references: [id], onDelete: SetNull)
+  global_specialities  global_specialities?  @relation(fields: [global_speciality_id], references: [id], onDelete: SetNull)
+  speciality_faqs      speciality_faqs[]
+  speciality_symptoms  speciality_symptoms[]
+  treatments           treatments[]
+  speciality_sections  speciality_sections[]
+  // Back-relation for testimonials.speciality_id (transition phase — see
+  // the patient_specialities/patient_treatments removal plan).
+  testimonials         testimonials[]
+
+  @@index([city_id])
+  @@index([hospital_id])
+  @@index([location_id])
+  @@index([parent_speciality_id])
+  @@index([status])
+  @@index([doctor_speciality_id])
+  @@index([global_speciality_id])
+}
+
+model speciality_faqs {
+  id            Int                    @id @default(autoincrement())
+  speciality_id Int
+  title         String
+  text          String
+  status        speciality_faqs_status @default(active)
+  created_at    DateTime               @default(now())
+  updated_at    DateTime               @default(now())
+  specialities  specialities           @relation(fields: [speciality_id], references: [id], onDelete: Cascade)
+
+  @@index([speciality_id])
+  @@index([status])
+}
+
+model speciality_symptoms {
+  id            Int                        @id @default(autoincrement())
+  speciality_id Int
+  name          String
+  image         String?
+  sorting_order Int                        @default(0)
+  status        speciality_symptoms_status @default(active)
+  created_at    DateTime                   @default(now())
+  updated_at    DateTime                   @default(now())
+  specialities  specialities               @relation(fields: [speciality_id], references: [id], onDelete: Cascade)
+
+  @@index([sorting_order])
+  @@index([speciality_id])
+  @@index([status])
+}
+
+model symptom_articles {
+  id               Int                     @id @default(autoincrement())
+  article_name     String
+  part_id          Int
+  symptom_id       Int
+  meta_title       String?
+  meta_description String?
+  meta_keywords    String?
+  seo_url          String                  @unique
+  description      String?
+  status           symptom_articles_status @default(active)
+  created_at       DateTime                @default(now())
+  updated_at       DateTime                @default(now())
+  symptom_parts    symptom_parts           @relation(fields: [part_id], references: [id])
+  symptoms         symptoms                @relation(fields: [symptom_id], references: [id])
+
+  @@index([part_id])
+  @@index([status])
+  @@index([symptom_id])
+}
+
+model symptom_parts {
+  id               Int                  @id @default(autoincrement())
+  part_name        String
+  meta_title       String?
+  meta_description String?
+  meta_keywords    String?
+  seo_url          String               @unique
+  part_description String?
+  status           symptom_parts_status @default(active)
+  created_at       DateTime             @default(now())
+  updated_at       DateTime             @default(now())
+  symptom_articles symptom_articles[]
+  symptoms         symptoms[]
+
+  @@index([status])
+}
+
+model symptoms {
+  id               Int                @id @default(autoincrement())
+  part_id          Int
+  symptom_name     String
+  status           symptoms_status    @default(active)
+  created_at       DateTime           @default(now())
+  updated_at       DateTime           @default(now())
+  symptom_articles symptom_articles[]
+  symptom_parts    symptom_parts      @relation(fields: [part_id], references: [id], onDelete: Cascade)
+
+  @@index([part_id])
+  @@index([status])
+}
+
+model testimonials {
+  id                Int                 @id @default(autoincrement())
+  language_id       Int
+  testimonial_name  String
+  meta_title        String?
+  meta_description  String?
+  meta_keywords     String?
+  seo_url           String              @unique
+  youtube_url       String?
+  city_id           Int
+  location_id       Int?
+  hospital_id       Int?
+  doctor_id         Int?
+  // Real clinical-speciality link — points at the real `specialities` CMS
+  // table, never `doctor_specialities`. Replaces the removed
+  // patient_specialities/patient_treatments taxonomy entirely.
+  speciality_id     Int?
+  publish_date      DateTime?
+  testimonial_image String?
+  description       String?
+  status            testimonials_status @default(active)
+  created_at        DateTime            @default(now())
+  updated_at        DateTime            @default(now())
+  cities            cities              @relation(fields: [city_id], references: [id])
+  doctors           doctors?            @relation(fields: [doctor_id], references: [id], onDelete: Restrict)
+  hospitals         hospitals?          @relation(fields: [hospital_id], references: [id], onDelete: Restrict)
+  languages         languages           @relation(fields: [language_id], references: [id])
+  locations         locations?          @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  specialities      specialities?       @relation(fields: [speciality_id], references: [id], onDelete: Restrict)
+
+  @@index([city_id])
+  @@index([doctor_id])
+  @@index([hospital_id])
+  @@index([language_id])
+  @@index([location_id])
+  @@index([speciality_id])
+  @@index([publish_date])
+  @@index([status])
+}
+
+model treatment_faqs {
+  id           Int                   @id @default(autoincrement())
+  treatment_id Int
+  title        String
+  text         String
+  status       treatment_faqs_status @default(active)
+  created_at   DateTime              @default(now())
+  updated_at   DateTime              @default(now())
+  treatments   treatments            @relation(fields: [treatment_id], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([treatment_id])
+}
+
+model treatment_symptoms {
+  id            Int                       @id @default(autoincrement())
+  treatment_id  Int
+  name          String
+  image         String?
+  sorting_order Int                       @default(0)
+  status        treatment_symptoms_status @default(active)
+  created_at    DateTime                  @default(now())
+  updated_at    DateTime                  @default(now())
+  treatments    treatments                @relation(fields: [treatment_id], references: [id], onDelete: Cascade)
+
+  @@index([sorting_order])
+  @@index([status])
+  @@index([treatment_id])
+}
+
+model treatments {
+  id                   Int                  @id @default(autoincrement())
+  speciality_id        Int
+  sub_speciality_name  String
+  sub_speciality_title String?
+  seo_url              String               @unique
+  meta_title           String?
+  meta_description     String?
+  meta_keyword         String?
+  language_id          Int
+  city_id              Int
+  location_id          Int?
+  hospital_id          Int?
+  speciality_logo      String?
+  // Compact listing-card icon — independent of `speciality_logo` (the detail-page hero). NULL = default card icon, never the hero; never inherited from `global_treatments.card_icon`.
+  card_icon            String?
+  short_description    String?
+  keywords_for_doctors String?
+  status               treatments_status    @default(active)
+  ai_content_generator Boolean              @default(false)
+  description          String?
+  // Optional link to this treatment's city-independent "global" concept —
+  // same nullable, admin-set-only, never-auto-matched rule as
+  // `specialities.global_speciality_id`.
+  global_treatment_id  Int?
+  created_at           DateTime             @default(now())
+  updated_at           DateTime             @default(now())
+  treatment_faqs       treatment_faqs[]
+  treatment_symptoms   treatment_symptoms[]
+  treatment_sections   treatment_sections[]
+  cities               cities               @relation(fields: [city_id], references: [id])
+  hospitals            hospitals?           @relation(fields: [hospital_id], references: [id], onDelete: Restrict)
+  languages            languages            @relation(fields: [language_id], references: [id])
+  locations            locations?           @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  specialities         specialities         @relation(fields: [speciality_id], references: [id])
+  global_treatments    global_treatments?   @relation(fields: [global_treatment_id], references: [id], onDelete: SetNull)
+
+  @@index([city_id])
+  @@index([hospital_id])
+  @@index([language_id])
+  @@index([location_id])
+  @@index([speciality_id])
+  @@index([status])
+  @@index([global_treatment_id])
+}
+
+enum roles_status {
+  active
+  inactive
+}
+
+enum modules_status {
+  active
+  inactive
+}
+
+enum users_status {
+  active
+  inactive
+}
+
+enum js_configurations_config_for {
+  header
+  footer
+}
+
+enum bookaform_data_status {
+  active
+  inactive
+}
+
+enum general_faqs_status {
+  active
+  inactive
+}
+
+enum languages_status {
+  active
+  inactive
+}
+
+enum symptoms_status {
+  active
+  inactive
+}
+
+enum blog_faqs_status {
+  active
+  inactive
+}
+
+enum doctor_specialities_status {
+  active
+  inactive
+}
+
+enum global_treatments_status {
+  active
+  inactive
+}
+
+enum global_treatment_sections_status {
+  active
+  inactive
+}
+
+enum global_treatment_faqs_status {
+  active
+  inactive
+}
+
+enum global_specialities_status {
+  active
+  inactive
+}
+
+enum global_speciality_sections_status {
+  active
+  inactive
+}
+
+enum global_speciality_faqs_status {
+  active
+  inactive
+}
+
+enum google_reviews_status {
+  active
+  inactive
+}
+
+enum hospital_faqs_status {
+  active
+  inactive
+}
+
+enum js_configurations_status {
+  active
+  inactive
+}
+
+enum speciality_faqs_status {
+  active
+  inactive
+}
+
+enum treatment_faqs_status {
+  active
+  inactive
+}
+
+enum events_calendar_status {
+  active
+  inactive
+}
+
+enum gallery_gallery_type {
+  image
+  video
+}
+
+enum speciality_symptoms_status {
+  active
+  inactive
+}
+
+enum treatment_symptoms_status {
+  active
+  inactive
+}
+
+enum blog_categories_status {
+  active
+  inactive
+}
+
+enum gallery_gallery_status {
+  active
+  inactive
+}
+
+enum news_media_status {
+  active
+  inactive
+}
+
+enum banners_status {
+  active
+  inactive
+}
+
+enum cities_status {
+  active
+  inactive
+}
+
+enum menus_status {
+  active
+  inactive
+}
+
+enum menus_target_type {
+  none
+  speciality
+  treatment
+  hospital
+  doctor
+  doctor_speciality
+  blog
+  blog_category
+  page
+  listing
+  global_speciality
+}
+
+/**
+ * Controlled set of nationwide/system listing routes a `menus` row can point at when target_type is "listing" — see lib/public/urls.ts for the URL each key resolves to. Deliberately a fixed enum, not a free-text column, so the CMS can never store an arbitrary/broken URL for these routes.
+ */
+enum menus_listing_key {
+  specialities
+  treatments
+  hospitals
+  doctors
+  find_a_doctor
+  health_packages
+  blogs
+  testimonials
+  contact_us
+}
+
+/**
+ * Which row/region of the public navigation a top-level menu item (and its children) renders in. Only meaningful on a top-level row (`parent_id: null`) — a child's own placement is not read by the tree builder, since it always renders wherever its parent renders.
+ */
+enum menus_placement {
+  primary
+  secondary
+  footer
+}
+
+enum symptom_parts_status {
+  active
+  inactive
+}
+
+enum locations_status {
+  active
+  inactive
+}
+
+enum symptom_articles_status {
+  active
+  inactive
+}
+
+enum healthcheck_packs_status {
+  active
+  inactive
+}
+
+enum doctor_pages_status {
+  active
+  inactive
+}
+
+enum doctor_awards_status {
+  active
+  inactive
+}
+
+enum doctor_faqs_status {
+  active
+  inactive
+}
+
+enum pages_status {
+  active
+  inactive
+}
+
+enum pages_footer_placement {
+  company
+  legal
+  hidden
+}
+
+enum page_sections_section_type {
+  hero
+  about
+  features
+  content
+  cta
+  hospital_listing
+}
+
+enum page_sections_status {
+  active
+  inactive
+}
+
+enum blogs_blog_status {
+  active
+  inactive
+}
+
+enum specialities_status {
+  active
+  inactive
+}
+
+/**
+ * Presentation/order/enable-disable configuration for the 8 predefined
+ * Speciality Content sections, PLUS an unlimited number of admin-authored
+ * custom content sections (`section_type = "custom"`) — never a second
+ * copy of the underlying content. Hero/Overview/Treatments/Symptoms/
+ * Hospital/Doctors/FAQs all read from the EXISTING `specialities` columns
+ * and relations; `cta` and `custom` are the only two types with their own
+ * `content` JSON.
+ * There is deliberately NO `@@unique([speciality_id, section_type])`
+ * constraint (removed — previously enforced "exactly one row per type" at
+ * the DB level, which is exactly wrong for `custom`, since a speciality
+ * can have any number of custom sections). "Exactly one row per fixed
+ * type" is instead guaranteed at the application layer by
+ * services/speciality-section.service.ts: `getOrCreateSpecialitySections`
+ * only ever backfills the 8 fixed types once each, and the only section-
+ * creation endpoint (`createSpecialitySection`) always forces
+ * `section_type: "custom"` — a fixed-type row can never be created
+ * through the API. Every row's real identity is its own `id`, not
+ * `section_type` (mirrors `page_sections`' proven identical pattern for
+ * Pages, which never had this constraint either).
+ */
+model speciality_sections {
+  id            Int                              @id @default(autoincrement())
+  speciality_id Int
+  section_type  speciality_sections_section_type
+  section_order Int                              @default(0)
+  status        speciality_sections_status       @default(active)
+  content       Json?
+  created_at    DateTime                         @default(now())
+  updated_at    DateTime                         @default(now())
+  specialities  specialities                     @relation(fields: [speciality_id], references: [id], onDelete: Cascade)
+
+  @@index([speciality_id])
+  @@index([section_order])
+  @@index([status])
+}
+
+/**
+ * Independent Treatment-side mirror of `speciality_sections` — same
+ * exact architecture (one JSON `content` column shared by every
+ * structured/content-bearing type, `section_type` as a controlled enum,
+ * no DB-level uniqueness on (treatment_id, section_type) so unlimited
+ * `custom` rows are allowed, application-layer guarantee of exactly one
+ * row per fixed type via getOrCreateTreatmentSections()) — deliberately
+ * NOT a shared table with `speciality_sections`: Treatment and Speciality
+ * stay fully independently managed per the locked architecture decision.
+ */
+model treatment_sections {
+  id            Int                             @id @default(autoincrement())
+  treatment_id  Int
+  section_type  treatment_sections_section_type
+  section_order Int                             @default(0)
+  status        treatment_sections_status       @default(active)
+  content       Json?
+  created_at    DateTime                        @default(now())
+  updated_at    DateTime                        @default(now())
+  treatments    treatments                      @relation(fields: [treatment_id], references: [id], onDelete: Cascade)
+
+  @@index([treatment_id])
+  @@index([section_order])
+  @@index([status])
+}
+
+enum speciality_sections_section_type {
+  hero
+  overview
+  treatments
+  symptoms
+  hospital
+  faqs
+  cta
+  doctors
+  custom
+  why_choose_us
+}
+
+enum speciality_sections_status {
+  active
+  inactive
+}
+
+enum treatment_sections_section_type {
+  hero
+  highlights
+  overview
+  facts
+  symptoms
+  options
+  eligibility
+  why_choose_us
+  doctors
+  process
+  journey
+  hospital
+  preparation_recovery
+  faqs
+  cta
+  custom
+}
+
+enum treatment_sections_status {
+  active
+  inactive
+}
+
+enum treatments_status {
+  active
+  inactive
+}
+
+enum testimonials_status {
+  active
+  inactive
+}
+
+enum hospitals_status {
+  active
+  inactive
+}
+
+enum doctors_status {
+  active
+  inactive
+}
+
+enum ai_configurations_provider {
+  openrouter
+  gemini
+}
+
+enum ai_configurations_status {
+  active
+  inactive
+}
+
+/// Single-row table (service always upserts id=1) holding everything admins can edit on the public /contact-us page except the form itself (which stays in consultation_form_settings, the single source of truth for the form). contact_items is the ordered list of icon/label/value rows; validated by validators/contact-page-settings.validator.ts on every write and re-validated on every read.
+model contact_page_settings {
+  id                   Int      @id @default(autoincrement())
+  badge_text           String?
+  heading              String
+  description          String
+  show_badge           Boolean  @default(true)
+  show_contact_details Boolean  @default(true)
+  form_position        String   @default("right")
+  show_form_heading    Boolean  @default(false)
+  contact_items        Json?
+  meta_title           String?
+  meta_description     String?
+  meta_keyword         String?
+  created_at           DateTime @default(now())
+  updated_at           DateTime @default(now())
+}
+
+/// Single-row table (service always upserts id=1) behind Admin -> Settings -> Footer Settings: everything in the public footer except its three colours (those live in website_theme_settings / Website Appearance). `columns`, `contact_items`, `social_links` and `bottom_links` are JSON, validated by validators/footer-settings.validator.ts on every write and re-validated on every read. A missing row means "never customised" and the built-in defaults (the original footer) apply.
+model footer_settings {
+  id               Int      @id @default(autoincrement())
+  brand_primary    String
+  brand_accent     String?
+  logo             String?
+  description      String
+  cta_enabled      Boolean  @default(true)
+  cta_heading      String
+  cta_description  String
+  cta_button_label String
+  cta_button_url   String?
+  copyright_text   String
+  columns          Json
+  contact_items    Json?
+  social_links     Json?
+  bottom_links     Json?
+  created_at       DateTime @default(now())
+  updated_at       DateTime @default(now())
+}
+
+// Shared sliding-window counters for lib/rate-limit.ts (login, public lead
+// form). One row per counted event; `bucket` is a namespaced, hashed key
+// (e.g. "login:ip:<sha256>"). Rows older than a day are pruned lazily.
+model rate_limit_events {
+  id         BigInt   @id @default(autoincrement())
+  bucket     String
+  created_at DateTime @default(now())
+
+  @@index([bucket, created_at])
+  @@index([created_at])
+}
