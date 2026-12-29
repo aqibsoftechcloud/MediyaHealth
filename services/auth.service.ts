@@ -1,3 +1,4 @@
+
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import type { LoginInput } from "@/validators/auth.validator";
@@ -18,29 +19,33 @@ export class InactiveUserError extends Error {
 
 const SALT_ROUNDS = 10;
 
-// Computed once at module load so a login attempt for a nonexistent email
-// still runs a bcrypt.compare against *something* — this keeps response
-// timing (and the resulting error) indistinguishable from a wrong
-// password for a real account, so login failures never reveal whether a
-// given email is registered.
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(
   "no-such-user-dummy-password",
   SALT_ROUNDS
 );
 
 export async function login(data: LoginInput) {
+  const email = data.email.trim().toLowerCase();
+
+  // Find the user in the Cloudflare D1 database.
   const user = await prisma.users.findUnique({
-    where: { email: data.email },
+    where: { email },
     select: {
       id: true,
       name: true,
       email: true,
       password: true,
       status: true,
-      roles: { select: { id: true, name: true } },
+      roles: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
     },
   });
 
+  // Always perform password comparison, even if the user does not exist.
   const passwordMatches = await bcrypt.compare(
     data.password,
     user?.password ?? DUMMY_PASSWORD_HASH
@@ -54,8 +59,7 @@ export async function login(data: LoginInput) {
     throw new InactiveUserError();
   }
 
-  // Built explicitly (not via destructure-omit) so it is structurally
-  // impossible for a controller to accidentally forward the password hash.
+  // Never return the password hash.
   return {
     id: user.id,
     name: user.name,
